@@ -63,6 +63,55 @@ both api image targets. GitLab CI on the mirror (`.gitlab-ci.yml`) builds the re
 the signed Android APK, the multi-arch images and the SBOMs. Never push or merge on GitLab
 directly; the mirror is fast-forward only.
 
+## Verification
+
+Checked 2026-11-26 on macOS. Run each line from the repo root; each `cd`s in a subshell. **Use Node 22**
+(what CI and both Dockerfiles run). If `node -v` says something else, put Node 22 first on
+`PATH` (with nvm: `nvm use 22`) before running anything below.
+
+```bash
+(cd frontend && npm ci) && (cd api && npm ci --omit=optional) && (cd mcp && npm ci)   # install
+(cd frontend && npm run build)                                      # build
+(cd frontend && TZ=UTC npm test && node scripts/check-locales.mjs)  # frontend tests + locales
+(cd mcp && TZ=UTC npm test && npm run check:node-loadable)          # MCP tests + plain-node load
+(cd api && TZ=UTC npm test)                                         # api tests (12 known failures, trap 3)
+(cd api && D=$(mktemp -d) && { DATA_DIR=$D PORT=3999 INVITE_ONLY=1 node server.js >$D/log 2>&1 & P=$!; } && sleep 2 && curl -sS localhost:3999/api/config; echo; curl -sS localhost:3999/api/health; echo; kill $P; cat $D/log)   # behaviour
+```
+
+A step passes only when its output says so. Exit codes are not enough: `| tail` returns tail's
+exit code, and the api suite currently exits non-zero anyway. Expected output (counts as of 2026-11-26):
+
+- build: last line `✓ built in …`. The `[INEFFECTIVE_DYNAMIC_IMPORT]` warning above it is normal.
+- frontend: `Tests  5063 passed (5063)`, then `18 locales, 2258 keys each — in sync.`
+- mcp: `Tests  95 passed (95)`, then `the whole MCP import graph loads under plain node.`
+- api: `# fail 12`, all in `coach-limits`, `jobs`, `payload`, `payload-bounds`, `prompt-split`, `routes`
+  test files (trap 3). Any other `not ok` line is a real failure.
+- behaviour: the api runs from a throwaway `DATA_DIR`. Pass means all three of these:
+  - `/api/config` returns `"invite_only":true` (the `INVITE_ONLY` env contract; it is `false` without the var).
+  - `/api/health` returns `{"ok":true,"users":0,"writable":true}`.
+  - The log says `gym-api on :3999`.
+  The port must be free (`lsof -iTCP:3999 -sTCP:LISTEN`). A trailing `Terminated` line is just the `kill`.
+
+No Docker is needed for any of this. This machine may already run a long-lived `docker compose`
+stack (`opengym-api-1`, `opengym-web-1`) that is the owner's live instance. Never start, stop or
+rebuild those containers to verify something. If a check really needs the full stack (nginx, passkeys,
+media), say that the stack has to be started first and ask.
+
+Known false passes and false failures:
+
+1. **Node ≥ 25 locally breaks the frontend suite**: 565 failures, mostly `Cannot read properties
+   of undefined (reading 'clear')` on `localStorage`. Node's own web-storage global stands in for
+   jsdom's. This is the environment, not the code. Switch to Node 22.
+2. **Time zone.** In a non-UTC zone (e.g. Asia/Taipei), 3 frontend tests fail (`workout-at`,
+   `demoSeed`, `sheets.workout-detail` .fit filename), and so do 4 mcp `get_week_plan` tests. Under
+   `TZ=UTC` (as CI runs) they pass. It has not been checked whether these are TZ-fragile tests or
+   real local-time bugs, so don't "fix" them by editing the test.
+3. **api Coach tests are date bombs.** The fixtures in `api/test/helpers.mjs` are dated 2026-07, and
+   `reviewWindow` in `api/coach/core/payload.js` cuts off at `new Date()` minus `MAX_WEEKS` (12). As the
+   calendar moves, the fixtures fall out of the window. With `Date` pinned to 2026-07-25 those 12 pass.
+   Treat the 12 as the baseline until the fixtures are made relative to today.
+4. `node scripts/check-source-strings.mjs` (frontend) is report-only. It exits 0 even with findings.
+
 ## Architecture
 
 ### Frontend (`frontend/src`)
