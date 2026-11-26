@@ -81,7 +81,7 @@ a fresh shell, prefix every line with `nvm use 22 >/dev/null && `, and check tha
 A step passes only when its output says so. Exit codes are not enough: `| tail` returns tail's
 exit code, and the api suite currently exits non-zero anyway. Expected output (counts as of 2026-11-26):
 
-- install: each of the three prints `added N packages`. `npm audit` vulnerability counts and
+- install: each of the three prints `added N packages`. `npm audit` counts, `npm warn deprecated` and
   `install-scripts` warnings are normal.
 - build: last line `✓ built in …`. The chunk-size and `[INEFFECTIVE_DYNAMIC_IMPORT]` warnings
   above it are normal.
@@ -89,14 +89,15 @@ exit code, and the api suite currently exits non-zero anyway. Expected output (c
   `(Use node --trace-warnings ...)` line in the test output is normal.
 - mcp: `Tests  95 passed (95)`, then `the whole MCP import graph loads under plain node.`
 - api: exactly 12 failures (see trap 3), counted by file as `coach-limits` 2, `jobs` 4, `payload` 2,
-  `payload-bounds` 2, `prompt-split` 1, `routes` 1. If you run `npm test` plainly instead, it ends
-  with `# fail 12`. A 13th failure, or any other file in that list, is a real failure.
+  `payload-bounds` 2, `prompt-split` 1, `routes` 1. A plain `npm test` shows `# fail 12` in its closing
+  summary. A 13th failure, or any other file in that list, is a real failure, unless it is another
+  aged-out date fixture (trap 3): read the failure before calling it either way.
 - behaviour: the api runs from a throwaway `DATA_DIR`. Pass means all three of these:
   - `/api/config` returns `"invite_only":true` (the `INVITE_ONLY` env contract; it is `false` without the var).
   - `/api/health` returns `{"ok":true,"users":0,"writable":true}`.
   - The log says `gym-api on :3999`.
-  The port must be free (`lsof -iTCP:3999 -sTCP:LISTEN`). A trailing `Terminated` line is just the
-  `kill`. On a slow machine, raise the `sleep 2`.
+  The port must be free (`lsof -iTCP:3999 -sTCP:LISTEN`). A trailing `Terminated` line, if any, is just
+  the `kill`; the `mktemp` folder is left behind and is safe to delete. On a slow machine, raise the `sleep 2`.
 
 No Docker is needed for any of this. This machine may already run a long-lived `docker compose`
 stack (`opengym-api-1`, `opengym-web-1`) that is the owner's live instance. Never start, stop or
